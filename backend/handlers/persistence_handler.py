@@ -129,7 +129,7 @@ class PersistenceHandler:
             app.documentClosed.add(self._doc_closed_handler)
             
             log(self.app, "Subscribed to Fusion document events (activated/opened/closed)", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         except Exception as e:
             log(self.app, f"Could not subscribe to document events: {e}", 
                 level=LogLevel.WARNING, module="PERSISTENCE_HANDLER")
@@ -179,10 +179,17 @@ class PersistenceHandler:
             log(self.app, f"Document activated: {doc_display_name}",
                 level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
+            # With the palette closed there is no page to refresh. Remember the document
+            # so a later switch back is still noticed; opening the palette builds a fresh
+            # page that loads whatever document is active then.
+            if not getattr(self.core, 'palette_open', True):
+                self._last_document_id = current_doc_id
+                return
+
             # Always process on first run, or when document actually changed
             if self._last_document_id is None or current_doc_id != self._last_document_id:
                 log(self.app, f"Document switch detected: {doc_display_name}",
-                    level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                    level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
                 
                 self._last_document_id = current_doc_id
                 
@@ -222,7 +229,7 @@ class PersistenceHandler:
     def _document_switch(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Handle document switch by reloading HTML palette for fresh frontend"""
         log(self.app, "🔄 Document switch detected - reloading HTML palette", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         try:
             # Get new document info for logging
@@ -231,7 +238,7 @@ class PersistenceHandler:
                 new_doc_name = self.core.fusion_app.activeDocument.name
             
             log(self.app, f"📋 Switching to document: {new_doc_name}", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
             # SIMPLE & RELIABLE: Force HTML palette reload
             # This gives us a fresh frontend while keeping Python backend running
@@ -267,7 +274,7 @@ class PersistenceHandler:
         """Reload the HTML palette to get fresh frontend state"""
         try:
             log(self.app, "🔄 Reloading HTML palette for fresh frontend...", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
             if not self.core.fusion_app:
                 raise Exception("Fusion app not available")
@@ -285,14 +292,14 @@ class PersistenceHandler:
             
             if noodle_palette:
                 log(self.app, f"✨ Found palette: {noodle_palette.name}, forcing HTML reload", 
-                    level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                    level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
                 
                 # Force HTML reload by reassigning the URL to itself
                 current_url = noodle_palette.htmlFileURL
                 noodle_palette.htmlFileURL = current_url
                 
                 log(self.app, "✅ HTML palette reload completed", 
-                    level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                    level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
                 return True
             else:
                 log(self.app, "⚠️ Could not find Noodle palette for reload", 
@@ -307,7 +314,7 @@ class PersistenceHandler:
     def _clear_backend_state(self):
         """Clear backend state without full restart"""
         log(self.app, "🧹 Clearing backend state for document switch", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         # Clear core state
         self.core.base_feature = None
@@ -323,12 +330,12 @@ class PersistenceHandler:
             self.context['design'] = self.core.design
         
         log(self.app, "✅ Backend state cleared", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
     
     def _thorough_state_reset(self):
         """Perform thorough state reset without add-in restart"""
         log(self.app, "🧹 Performing thorough state reset for document switch", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         # Clear all core state
         self.core.base_feature = None
@@ -357,7 +364,7 @@ class PersistenceHandler:
             self.context['design'] = self.core.design
         
         log(self.app, "✅ Thorough state reset completed", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
     
     # ========================================================================
     # DOCUMENT-BASED PERSISTENCE (BaseFeature attributes)
@@ -377,7 +384,7 @@ class PersistenceHandler:
             graph_format.stamp(sanitized, getattr(self.core, 'version', 'unknown'))
             reactflow_json = json.dumps(sanitized)
             log(self.app, f"Saving ReactFlow state to BaseFeature: {base_feature.name}", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
             # Create or update the attribute
             attributes = base_feature.attributes
@@ -398,7 +405,7 @@ class PersistenceHandler:
             attributes.add(self.ATTRIBUTE_GROUP, self.ATTRIBUTE_NAME, reactflow_json)
             
             log(self.app, f"Successfully saved ReactFlow state to BaseFeature: {base_feature.name}", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             return True
             
         except Exception as e:
@@ -522,7 +529,7 @@ class PersistenceHandler:
         document = adsk.fusion.FusionDocument.cast(getattr(args, 'document', None))
         design = document.design if document else None
         if design and self.flush_working_graph(design):
-            log(self.app, "Saved the working graph into the document", level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            log(self.app, "Saved the working graph into the document", level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
 
     def _with_working_copy(self, response: Dict[str, Any]) -> Dict[str, Any]:
         """If the active document has a working copy, return it in place of the generated graph."""
@@ -689,7 +696,7 @@ class PersistenceHandler:
                     level=LogLevel.WARNING, module="PERSISTENCE_HANDLER")
             
             log(self.app, f"Successfully loaded ReactFlow state from BaseFeature: {feature_name}", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             return reactflow_state
             
         except json.JSONDecodeError as e:
@@ -728,7 +735,7 @@ class PersistenceHandler:
             base_features = root_component.features.baseFeatures
             
             log(self.app, f"Scanning {base_features.count} BaseFeatures for ReactFlow data", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
             for i in range(base_features.count):
                 try:
@@ -740,13 +747,13 @@ class PersistenceHandler:
                     # Check if this is a Noodle BaseFeature
                     if base_feature.name.startswith(self.BASE_FEATURE_PREFIX):
                         log(self.app, f"Found Noodle BaseFeature: '{base_feature.name}'", 
-                            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
                         
                         # Try to load ReactFlow state from it
                         reactflow_state = self._load_reactflow_state_from_base_feature(base_feature)
                         if reactflow_state:
                             log(self.app, f"ReactFlow state loaded from '{base_feature.name}'", 
-                                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
                             found_states.append((base_feature, reactflow_state))
                         else:
                             log(self.app, f"No ReactFlow state in '{base_feature.name}'", 
@@ -758,7 +765,7 @@ class PersistenceHandler:
                     continue
             
             log(self.app, f"Found {len(found_states)} ReactFlow states in document", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
         except Exception as e:
             log(self.app, f"Error scanning document: {e}", 
@@ -773,7 +780,7 @@ class PersistenceHandler:
     def _scan_document(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Scan document for Noodle ReactFlow states"""
         log(self.app, "Scanning document for Noodle ReactFlow data", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         # Notes from updating older graphs while scanning, for the palette to show
         self._load_notes = []
@@ -794,7 +801,7 @@ class PersistenceHandler:
             if hasattr(self.core, 'current_reactflow_state'):
                 self.core.current_reactflow_state = None
             log(self.app, "No ReactFlow states found; cleared backend graph state", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         if data.get('generatedOnly'):
             return {'success': True, 'reactFlowStates': reactflow_states, 'notes': self._load_notes}
@@ -808,7 +815,7 @@ class PersistenceHandler:
     def _refresh_graph(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Manual refresh: clear everything and load from current document"""
         log(self.app, "Manual graph refresh requested - clearing state and reloading", 
-            level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+            level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         try:
             # Clear all cached state
@@ -826,7 +833,7 @@ class PersistenceHandler:
                 reactflow_states.append(reactflow_state)
             
             log(self.app, f"Manual refresh complete - found {len(reactflow_states)} graph(s)", 
-                level=LogLevel.INFO, module="PERSISTENCE_HANDLER")
+                level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
             return self._with_working_copy({
                 'success': True,

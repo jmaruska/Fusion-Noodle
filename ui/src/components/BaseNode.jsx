@@ -101,11 +101,7 @@ const VisibilityToggle = ({ id, initialVisible = true, nodeType = '' }) => {
     nodes.push({ nodeId: id, nodeType });
   }), [id, nodeType]);
 
-  // The curve editor asks which bodies are showing before it hides them, and
-  // shows exactly those again when it closes
-  useEffect(() => onVisibilityEvent('collect-visible-bodies', (ids) => {
-    if (visibleRef.current && Array.isArray(ids)) ids.push(id);
-  }), [id]);
+  // The visualizer is off: show again the bodies it hid (utils/bodyVisibility.js)
   useEffect(() => onVisibilityEvent('show-bodies', ({ ids, nodes }) => {
     if (visibleRef.current || !ids.includes(id)) return;
     setIsVisible(true);

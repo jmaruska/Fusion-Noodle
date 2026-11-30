@@ -67,7 +67,7 @@ export class UnifiedPollingManager {
    * Start the unified polling system
    */
   start() {
-    if (this.intervalId) return; // Already running
+    if (this.intervalId || this.halted) return; // Already running, or the palette closed
     
     // Set up tracking systems when polling actually starts
     this._ensureTrackingSetup();
@@ -78,6 +78,15 @@ export class UnifiedPollingManager {
     this.intervalId = setInterval(() => {
       this._executeTick();
     }, this.baseInterval);
+  }
+
+  /**
+   * Stop for good: the palette was closed, and reopening it builds a fresh page.
+   * Nothing can start polling again afterwards (see bridge/paletteLifecycle.js).
+   */
+  halt() {
+    this.halted = true;
+    this.stop();
   }
 
   /**

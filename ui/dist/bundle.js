@@ -20974,9 +20974,6 @@ const VisibilityToggle = ({ id: id2, initialVisible = true, nodeType = "" }) => 
     setIsVisible(false);
     nodes.push({ nodeId: id2, nodeType });
   }), [id2, nodeType]);
-  reactExports.useEffect(() => onVisibilityEvent("collect-visible-bodies", (ids) => {
-    if (visibleRef.current && Array.isArray(ids)) ids.push(id2);
-  }), [id2]);
   reactExports.useEffect(() => onVisibilityEvent("show-bodies", ({ ids, nodes }) => {
     if (visibleRef.current || !ids.includes(id2)) return;
     setIsVisible(true);
@@ -21569,13 +21566,21 @@ class UnifiedPollingManager {
    * Start the unified polling system
    */
   start() {
-    if (this.intervalId) return;
+    if (this.intervalId || this.halted) return;
     this._ensureTrackingSetup();
     this.isActive = true;
     this.tickCounter = 0;
     this.intervalId = setInterval(() => {
       this._executeTick();
     }, this.baseInterval);
+  }
+  /**
+   * Stop for good: the palette was closed, and reopening it builds a fresh page.
+   * Nothing can start polling again afterwards (see bridge/paletteLifecycle.js).
+   */
+  halt() {
+    this.halted = true;
+    this.stop();
   }
   /**
    * Stop the polling system and cleanup all features
@@ -22631,16 +22636,6 @@ function effectorsFedBy(startId, nodes, edges) {
   }
   return found;
 }
-function send(nodes, visible) {
-  if (!nodes.length) return;
-  FusionBridge$1.sendMessage("set_nodes_visibility", { nodes, visible }).catch((error) => console.error(`[Visibility] Could not ${visible ? "show" : "hide"} bodies:`, error));
-}
-function hideBodiesForVisualizer() {
-  send(hideAllBodies(), false);
-}
-function restoreBodies(ids) {
-  send(showBodies(ids), true);
-}
 const HOLD_AT = 0.3;
 const GAP$1 = 4e-3;
 const TINY = 1e-6;
@@ -22915,7 +22910,6 @@ function matchingPreset(curveInput) {
   return null;
 }
 const COMMIT_MS = 120;
-const RESTORE_MS = 250;
 const GAP = 4e-3;
 const SOURCES = {
   sphere: {
@@ -23134,11 +23128,9 @@ const FalloffCurveEditor = ({ nodeId, nodeLabel, source = "sphere", currentInput
   const openEditor = () => {
     const nodes = getNodes();
     const wasOn = new Set(nodes.filter((n) => n.data?.visualize).map((n) => n.id));
-    const visibleBodies = [];
-    emitVisibilityEvent("collect-visible-bodies", visibleBodies);
     const turnedOn = effectorsFedBy(nodeId, nodes, getEdges()).filter((id2) => !wasOn.has(id2));
     turnedOn.forEach((id2) => updateNodeData(id2, { visualize: true }));
-    savedViewRef.current = { turnedOn, visibleBodies };
+    savedViewRef.current = { turnedOn };
     setOpen(true);
   };
   const closeEditor = () => {
@@ -23147,9 +23139,6 @@ const FalloffCurveEditor = ({ nodeId, nodeLabel, source = "sphere", currentInput
     savedViewRef.current = null;
     if (!saved) return;
     saved.turnedOn.forEach((id2) => updateNodeData(id2, { visualize: false }));
-    if (saved.visibleBodies.length) {
-      setTimeout(() => restoreBodies(saved.visibleBodies), RESTORE_MS);
-    }
   };
   const connected = (port) => edges.some((e) => e.target === nodeId && e.targetHandle === `input-${port}`);
   const numberOf = (port, fallback) => {
@@ -24087,9 +24076,11 @@ function useWorkingGraph({ nodes, edges, reactFlowInstance, onProblem }) {
     };
     window.addEventListener("beforeunload", flush);
     window.addEventListener("pagehide", flush);
+    window.addEventListener("noodle:closing", flush);
     return () => {
       window.removeEventListener("beforeunload", flush);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("noodle:closing", flush);
     };
   }, [settle]);
   return { isEdited, isStale, expectLoad, markGenerated };
@@ -24119,6 +24110,24 @@ function buildGraphRequest(nodes, edges) {
       targetHandle: e.targetHandle
     }))
   };
+}
+function send(nodes, visible) {
+  if (!nodes.length) return;
+  FusionBridge$1.sendMessage("set_nodes_visibility", { nodes, visible }).catch((error) => console.error(`[Visibility] Could not ${visible ? "show" : "hide"} bodies:`, error));
+}
+let shownBeforeVisualizer = /* @__PURE__ */ new Set();
+function hideBodiesForVisualizer() {
+  const nodes = hideAllBodies();
+  nodes.forEach((node) => shownBeforeVisualizer.add(node.nodeId));
+  send(nodes, false);
+}
+function restoreBodiesAfterVisualizer() {
+  const ids = [...shownBeforeVisualizer];
+  shownBeforeVisualizer = /* @__PURE__ */ new Set();
+  if (ids.length) send(showBodies(ids), true);
+}
+function forgetBodiesBeforeVisualizer() {
+  shownBeforeVisualizer = /* @__PURE__ */ new Set();
 }
 const SETTLE_MS = 120;
 function useVisualizer({ nodes, edges, onStatus: onStatus2 }) {
@@ -24184,12 +24193,17 @@ function useVisualizer({ nodes, edges, onStatus: onStatus2 }) {
         activeRef.current = false;
         FusionBridge$1.sendMessage("clearVisualizer", {}).catch((error) => console.error("[Visualizer] Could not clear the dots:", error));
       }
+      restoreBodiesAfterVisualizer();
       return void 0;
     }
     activeRef.current = true;
     const timer2 = setTimeout(refresh, SETTLE_MS);
     return () => clearTimeout(timer2);
   }, [signature]);
+  reactExports.useEffect(() => {
+    window.addEventListener("noodle:closing", restoreBodiesAfterVisualizer);
+    return () => window.removeEventListener("noodle:closing", restoreBodiesAfterVisualizer);
+  }, []);
 }
 const useGraphOperations = ({
   reactFlowInstance,
@@ -25226,6 +25240,7 @@ function NoodleAppInner() {
     }
     setIsGenerating(true);
     setLastGenerate(null);
+    forgetBodiesBeforeVisualizer();
     setNodes((current2) => current2.some((n) => n.data?.visualize) ? current2.map((n) => n.data?.visualize ? { ...n, data: { ...n.data, visualize: false } } : n) : current2);
     try {
       const result = await generationManager.generateGeometry(nodes, edges);
@@ -25542,6 +25557,14 @@ function NoodleAppInner() {
 function NoodleApp() {
   return /* @__PURE__ */ React.createElement(ReactFlowProvider, null, /* @__PURE__ */ React.createElement(NoodleAppInner, null));
 }
+const RELEASE_AFTER_MS = 1e3;
+function goInert() {
+  window.dispatchEvent(new Event("noodle:closing"));
+  unifiedPollingManager.halt();
+  FusionBridge$1.shutdown();
+  setTimeout(() => window.location.replace("about:blank"), RELEASE_AFTER_MS);
+}
+onBackendEvent("paletteClosed", goInert);
 async function initializeApp() {
   try {
     const response = await window.returnData(JSON.stringify({ action: "palette_ready" }));

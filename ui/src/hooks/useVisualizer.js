@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import FusionBridge from '../bridge/FusionBridge';
 import { buildGraphRequest } from '../utils/graphRequest.js';
-import { hideBodiesForVisualizer } from '../utils/bodyVisibility.js';
+import { hideBodiesForVisualizer, restoreBodiesAfterVisualizer } from '../utils/bodyVisibility.js';
 
 /**
  * Keeps the effector visualizer's dots in the Fusion viewport up to date.
@@ -18,6 +18,8 @@ import { hideBodiesForVisualizer } from '../utils/bodyVisibility.js';
  * Bodies would cover the dots, so when an effector's visualizer comes on, bodies
  * are hidden, but only after its dots are drawn: hiding many bodies can take a
  * second or two, and the dots show the click did something in the meantime.
+ * When the last eye turns off, or the palette closes, the bodies that were
+ * showing before are shown again (bodyVisibility.js).
  */
 const SETTLE_MS = 120;
 
@@ -93,6 +95,7 @@ export function useVisualizer({ nodes, edges, onStatus }) {
         FusionBridge.sendMessage('clearVisualizer', {})
           .catch(error => console.error('[Visualizer] Could not clear the dots:', error));
       }
+      restoreBodiesAfterVisualizer();
       return undefined;
     }
 
@@ -100,4 +103,11 @@ export function useVisualizer({ nodes, edges, onStatus }) {
     const timer = setTimeout(refresh, SETTLE_MS);
     return () => clearTimeout(timer);
   }, [signature]);
+
+  // Closing the palette removes the dots (Noodle.py), so put the bodies back too.
+  // 'noodle:closing' comes before the bridge shuts (bridge/paletteLifecycle.js).
+  useEffect(() => {
+    window.addEventListener('noodle:closing', restoreBodiesAfterVisualizer);
+    return () => window.removeEventListener('noodle:closing', restoreBodiesAfterVisualizer);
+  }, []);
 }

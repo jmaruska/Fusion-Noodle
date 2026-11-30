@@ -20,8 +20,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { useEdges, useReactFlow } from '@xyflow/react';
 import { effectorsFedBy } from '../utils/effectorsFedBy';
-import { emitVisibilityEvent } from '../utils/visibilityBus';
-import { restoreBodies } from '../utils/bodyVisibility.js';
 import { showPortTipSoon, hidePortTip } from './PortTip';
 import {
   buildField, normalizeCurve, presetCurve, matchingPreset, ensureEnoughPoints, deBoor,
@@ -29,7 +27,6 @@ import {
 } from '../utils/fieldCurve';
 
 const COMMIT_MS = 120;      // How often edits are written back to the node while editing
-const RESTORE_MS = 250;     // On close, let the dots clear before bodies come back
 const GAP = 0.004;          // Smallest x spacing between neighbouring points while dragging
 
 // What t measures for each kind of node. `startFlat`: does t = 0 meet flat ground?
@@ -202,15 +199,14 @@ const FalloffCurveEditor = ({ nodeId, nodeLabel, source = 'sphere', currentInput
   const { getNodes, getEdges, updateNodeData } = useReactFlow();
   const savedViewRef = useRef(null);
 
-  // Show this curve's effect while editing, and remember the view to put back afterwards
+  // Show this curve's effect while editing, and turn off afterwards the visualizers it
+  // turned on. The visualizer puts the bodies back itself once the last one is off.
   const openEditor = () => {
     const nodes = getNodes();
     const wasOn = new Set(nodes.filter(n => n.data?.visualize).map(n => n.id));
-    const visibleBodies = [];
-    emitVisibilityEvent('collect-visible-bodies', visibleBodies);
     const turnedOn = effectorsFedBy(nodeId, nodes, getEdges()).filter(id => !wasOn.has(id));
     turnedOn.forEach(id => updateNodeData(id, { visualize: true }));
-    savedViewRef.current = { turnedOn, visibleBodies };
+    savedViewRef.current = { turnedOn };
     setOpen(true);
   };
   const closeEditor = () => {
@@ -219,9 +215,6 @@ const FalloffCurveEditor = ({ nodeId, nodeLabel, source = 'sphere', currentInput
     savedViewRef.current = null;
     if (!saved) return;
     saved.turnedOn.forEach(id => updateNodeData(id, { visualize: false }));
-    if (saved.visibleBodies.length) {
-      setTimeout(() => restoreBodies(saved.visibleBodies), RESTORE_MS);
-    }
   };
   const connected = port => edges.some(e => e.target === nodeId && e.targetHandle === `input-${port}`);
   const numberOf = (port, fallback) => {

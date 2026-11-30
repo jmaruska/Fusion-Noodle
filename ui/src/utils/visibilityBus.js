@@ -17,14 +17,11 @@
  * 'hide-bodies' after a successful draw), so a click shows something at once even
  * when hiding many bodies takes a second or two.
  *
- * The curve editor turns the visualizer on while it is open and puts the view back
- * when it closes, using two more events with a payload:
+ * When the visualizer turns off, the bodies it hid come back with one more event:
  *
- *   'collect-visible-bodies'  payload: an array. Each body eye that is showing
- *                             bodies adds its node id.
- *   'show-bodies'             payload: {ids, nodes}. Those body eyes turn on again,
- *                             without turning any visualizer off, and add
- *                             {nodeId, nodeType} to `nodes`. Use showBodies(ids).
+ *   'show-bodies'      payload: {ids, nodes}. Those body eyes turn on again,
+ *                      without turning any visualizer off, and add
+ *                      {nodeId, nodeType} to `nodes`. Use showBodies(ids).
  *
  * The eyes only change their icons. The bodies are shown or hidden in one request
  * for all of them, which Noodle applies as one undo step.

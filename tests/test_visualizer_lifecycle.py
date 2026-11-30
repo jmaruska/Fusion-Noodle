@@ -7,6 +7,28 @@ fusion_stub.install()
 
 from backend.core import Application  # noqa: E402
 from backend.handlers.graph_handler import GraphHandler  # noqa: E402
+
+
+class _Event:
+    """A Fusion event: records which handlers are subscribed."""
+    def __init__(self):
+        self.handlers = []
+
+    def add(self, handler):
+        self.handlers.append(handler)
+        return True
+
+    def remove(self, handler):
+        self.handlers.remove(handler)
+        return True
+
+
+def give_events(handler):
+    """Fake commandTerminated and cameraChanged events on a GraphHandler built without Fusion."""
+    handler.ui = type('UI', (), {})()
+    handler.ui.commandTerminated = _Event()
+    handler.app.cameraChanged = _Event()
+    return handler.ui.commandTerminated, handler.app.cameraChanged
 from backend.visualizer import GROUP_ID, VisualizerRenderer  # noqa: E402
 
 
@@ -57,6 +79,7 @@ class PaletteLifecycleTests(unittest.TestCase):
         handler = GraphHandler.__new__(GraphHandler)
         handler.app = app.fusion_app
         handler.core = app
+        give_events(handler)
         return app, handler
 
     def test_closing_clears_and_blocks_late_redraws(self):
@@ -77,6 +100,54 @@ class PaletteLifecycleTests(unittest.TestCase):
         self.assertFalse(app.palette_open)
 
 
+class ViewportHandlersOnlyWhenNeededTests(unittest.TestCase):
+    """Fusion calls cameraChanged on every orbit frame. Noodle subscribes to it, and to
+    commandTerminated, only while it has something to keep up to date."""
+
+    def make(self):
+        app = Application.__new__(Application)
+        app.fusion_app = fusion_stub.FakeApp()
+        app.palette_open = True
+        handler = GraphHandler.__new__(GraphHandler)
+        handler.app = app.fusion_app
+        handler.core = app
+        commands, camera = give_events(handler)
+        app.handlers = {'graph': handler}
+        return app, handler, commands, camera
+
+    def test_nothing_is_subscribed_until_the_visualizer_draws(self):
+        _, handler, commands, camera = self.make()
+        handler._last_visualizer_request = None
+        handler._last_outlines = None
+        self.assertEqual((commands.handlers, camera.handlers), ([], []))
+
+    def test_the_camera_is_watched_only_while_an_ellipsoid_outline_is_drawn(self):
+        _, handler, commands, camera = self.make()
+        handler._last_visualizer_request = {'visualized': ['eff']}
+        handler._last_outlines = [{'lines': [[(0, 0, 0), (1, 0, 0)]]}]  # A box outline: no view dependence
+        self.assertEqual(len(commands.handlers), 1, 'dots on screen: watch commands')
+        self.assertEqual(camera.handlers, [], 'no ellipsoid: the camera is never watched')
+        handler._last_outlines = [{'ellipsoids': [{}]}]
+        self.assertEqual(len(camera.handlers), 1)
+        handler._last_outlines = [{'ellipsoids': [{}]}]
+        self.assertEqual(len(camera.handlers), 1, 'not subscribed twice')
+
+    def test_closing_the_palette_unsubscribes_both(self):
+        app, handler, commands, camera = self.make()
+        handler._last_visualizer_request = {'visualized': ['eff']}
+        handler._last_outlines = [{'ellipsoids': [{}]}]
+        with patch.object(VisualizerRenderer, 'clear_everywhere', return_value=0):
+            app.palette_closed()
+        self.assertEqual((commands.handlers, camera.handlers), ([], []))
+
+    def test_stopping_the_add_in_unsubscribes_both(self):
+        _, handler, commands, camera = self.make()
+        handler._last_visualizer_request = {'visualized': ['eff']}
+        handler._last_outlines = [{'ellipsoids': [{}]}]
+        handler.shutdown()
+        self.assertEqual((commands.handlers, camera.handlers), ([], []))
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -92,6 +163,7 @@ class RedrawAfterCommandTests(unittest.TestCase):
         handler = GraphHandler.__new__(GraphHandler)
         handler.app = app.fusion_app
         handler.core = app
+        give_events(handler)
         handler._last_visualizer_request = None
         app.handlers = {'graph': handler}
         return app, handler

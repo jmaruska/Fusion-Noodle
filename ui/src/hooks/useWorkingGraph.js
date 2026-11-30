@@ -116,11 +116,14 @@ export function useWorkingGraph({ nodes, edges, reactFlowInstance, onProblem }) 
     };
     // beforeunload comes before the bridge shuts down on pagehide (FusionBridge.js);
     // pagehide is kept for pages that skip beforeunload. A second call does nothing.
+    // 'noodle:closing' comes when the palette is closed (bridge/paletteLifecycle.js).
     window.addEventListener('beforeunload', flush);
     window.addEventListener('pagehide', flush);
+    window.addEventListener('noodle:closing', flush);
     return () => {
       window.removeEventListener('beforeunload', flush);
       window.removeEventListener('pagehide', flush);
+      window.removeEventListener('noodle:closing', flush);
     };
   }, [settle]);
 

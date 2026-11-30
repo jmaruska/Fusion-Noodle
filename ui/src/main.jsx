@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import NoodleApp from './NoodleApp';
 import './bridge/backendEvents.js'; // Installs the handler for messages pushed from the add-in
+import './bridge/paletteLifecycle.js'; // Goes quiet when the palette is closed
 
 // Import CSS files in order
 import '@xyflow/react/dist/style.css'; // React Flow base styles first

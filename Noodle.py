@@ -107,11 +107,11 @@ class ShowPaletteCommandExecuteHandler(adsk.core.CommandEventHandler):
                 _palette.closed.add(onClosed)
                 _handlers.append(onClosed)
                 
-                log(_app, "Palette created", level=LogLevel.INFO, module="NOODLE_MAIN")
+                log(_app, "Palette created", level=LogLevel.DEBUG, module="NOODLE_MAIN")
             else:
                 # Make visible if already exists
                 _palette.isVisible = True
-                log(_app, "Palette shown", level=LogLevel.INFO, module="NOODLE_MAIN")
+                log(_app, "Palette shown", level=LogLevel.DEBUG, module="NOODLE_MAIN")
                 
         except Exception as e:
             error_msg = f'Failed to show palette:\n{str(e)}\n{traceback.format_exc()}'
@@ -416,7 +416,7 @@ class PaletteCloseHandler(adsk.core.UserInterfaceGeneralEventHandler):
     def notify(self, args):
         global _app, _palette
         if _app:
-            log(_app, "Palette closed", level=LogLevel.INFO, module="NOODLE_MAIN")
+            log(_app, "Palette closed", level=LogLevel.DEBUG, module="NOODLE_MAIN")
 
         # The visualizer's dots only make sense while the palette is open
         try:
@@ -425,6 +425,11 @@ class PaletteCloseHandler(adsk.core.UserInterfaceGeneralEventHandler):
             if _app:
                 log(_app, f"Could not clear visualizer dots: {e}", level=LogLevel.WARNING, module="NOODLE_MAIN")
         
+        # The page isn't unloaded by a close, only hidden. Tell it to save any last edit
+        # and go quiet (no polling, no messages) until the palette is opened again,
+        # which builds a fresh page. See ui/src/bridge/paletteLifecycle.js.
+        _send_to_palette('paletteClosed', {})
+
         # Mark palette as None when closed
         if _palette:
             _palette.isVisible = False

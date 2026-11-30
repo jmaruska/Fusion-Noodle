@@ -18,6 +18,7 @@ import { useNodeValidation } from './hooks/useNodeValidation';
 import { useWorkingGraph } from './hooks/useWorkingGraph';
 import { useVisualizer } from './hooks/useVisualizer';
 import { emitVisibilityEvent } from './utils/visibilityBus.js';
+import { forgetBodiesBeforeVisualizer } from './utils/bodyVisibility.js';
 import { onStatus } from './utils/statusBus.js';
 import { useGraphOperations } from './hooks/useGraphOperations';
 import { useNodeInputManagement } from './hooks/useNodeInputManagement';
@@ -221,7 +222,9 @@ function NoodleAppInner() {
     
     setIsGenerating(true);
     setLastGenerate(null);
-    // Generate replaces the visualizer: turn every effector eye off
+    // Generate replaces the visualizer: turn every effector eye off. The bodies are
+    // being replaced, so the visualizer has nothing to show again.
+    forgetBodiesBeforeVisualizer();
     setNodes(current => (current.some(n => n.data?.visualize)
       ? current.map(n => (n.data?.visualize ? { ...n, data: { ...n.data, visualize: false } } : n))
       : current));

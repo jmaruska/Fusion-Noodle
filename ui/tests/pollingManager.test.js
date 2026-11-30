@@ -37,3 +37,14 @@ test('polling restarts after the palette is shown again', () => {
     mock.timers.reset();
   }
 });
+
+test('after halt, nothing can start polling again', () => {
+  const manager = new UnifiedPollingManager();
+  manager.enableFeature('tooltipCleanup', () => {});
+  assert.ok(manager.isActive);
+  manager.halt();
+  assert.equal(manager.isActive, false);
+  manager.enableFeature('tooltipCleanup', () => {});
+  manager.resumeFeature('pointCoordinateCheck');
+  assert.equal(manager.intervalId, null, 'halted for good');
+});

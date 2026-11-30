@@ -37,7 +37,7 @@ def initialize(fusion_context: Dict[str, Any]) -> Application:
     # Log successful initialization
     from .utilities.log_utils import log
     log(fusion_context['app'], "Backend initialized successfully", 
-        level=LogLevel.INFO, module="BACKEND")
+        level=LogLevel.DEBUG, module="BACKEND")
     
     return app
 

@@ -56,14 +56,14 @@ class Application:
         # Don't auto-create BaseFeature on startup - only when actually needed
         # This prevents unwanted timeline features when just enabling the add-in
         log(self.fusion_app, "Core initialized - BaseFeature will be created when first needed", 
-            level=LogLevel.INFO, module="APPLICATION")
+            level=LogLevel.DEBUG, module="APPLICATION")
         
         # Initialize all handlers
         self._initialize_handlers()
         
         self.initialized = True
         log(self.fusion_app, "Core application initialized", 
-            level=LogLevel.INFO, module="APPLICATION")
+            level=LogLevel.DEBUG, module="APPLICATION")
     
     def _share_base_feature(self):
         """Give every handler the current Base Feature (or None after Clear).
@@ -118,7 +118,7 @@ class Application:
             self.base_feature = base_features.add()
             self.base_feature.name = "Noodle_Geometry"
             log(self.fusion_app, "Recreated Noodle base feature for fast clearing", 
-                level=LogLevel.INFO, module="APPLICATION")
+                level=LogLevel.DEBUG, module="APPLICATION")
             
             self._share_base_feature()
                     
@@ -139,7 +139,7 @@ class Application:
             if self.fusion_app and self.fusion_app.activeDocument:
                 active_design = self.fusion_app.activeDocument.design
                 log(self.fusion_app, f"🎯 Clearing BaseFeatures from active document: {self.fusion_app.activeDocument.name}", 
-                    level=LogLevel.INFO, module="APPLICATION")
+                    level=LogLevel.DEBUG, module="APPLICATION")
             
             # Get the feature collection and delete by index/reference
             if active_design and active_design.rootComponent:
@@ -166,10 +166,10 @@ class Application:
             
             if deleted_count > 0:
                 log(self.fusion_app, f"✅ Deleted {deleted_count} Noodle BaseFeature(s) from timeline", 
-                    level=LogLevel.INFO, module="APPLICATION")
+                    level=LogLevel.DEBUG, module="APPLICATION")
             else:
                 log(self.fusion_app, "📭 No Noodle BaseFeatures found to delete", 
-                    level=LogLevel.INFO, module="APPLICATION")
+                    level=LogLevel.DEBUG, module="APPLICATION")
             
             return True
         except Exception as e:
@@ -299,7 +299,7 @@ class Application:
                 new_design_name = getattr(current_design, 'name', 'None') if current_design else 'None'
                 
                 log(self.fusion_app, f"🔄 Design changed: {old_design_name} → {new_design_name}", 
-                    level=LogLevel.INFO, module="APPLICATION")
+                    level=LogLevel.DEBUG, module="APPLICATION")
                 
                 # Clear all state for document isolation
                 self.design = current_design
@@ -318,7 +318,7 @@ class Application:
                         handler.context['noodle_base_feature'] = None
                 
                 log(self.fusion_app, "✅ Complete state reset performed for document switch", 
-                    level=LogLevel.INFO, module="APPLICATION")
+                    level=LogLevel.DEBUG, module="APPLICATION")
             else:
                 # Same design, just ensure it's set
                 self.design = current_design
@@ -398,7 +398,7 @@ class Application:
                 log(self.fusion_app, f"Could not clear visualizer dots: {e}", level=LogLevel.WARNING, module="APPLICATION")
         
         log(self.fusion_app, f"palette_ready: has_document={has_document}", 
-            level=LogLevel.INFO, module="APPLICATION")
+            level=LogLevel.DEBUG, module="APPLICATION")
         
         # Scan for existing ReactFlow state when palette opens
         current_reactflow_state = None
@@ -410,16 +410,16 @@ class Application:
                 if scan_result.get('success') and scan_result.get('reactFlowStates'):
                     states = scan_result['reactFlowStates']
                     log(self.fusion_app, f"Found {len(states)} existing ReactFlow states in document", 
-                        level=LogLevel.INFO, module="APPLICATION")
+                        level=LogLevel.DEBUG, module="APPLICATION")
                     
                     # Use the first state as the current state
                     if states:
                         current_reactflow_state = states[0]
                         log(self.fusion_app, f"Will restore ReactFlow state with {len(current_reactflow_state.get('nodes', []))} nodes", 
-                            level=LogLevel.INFO, module="APPLICATION")
+                            level=LogLevel.DEBUG, module="APPLICATION")
                 else:
                     log(self.fusion_app, "No existing ReactFlow states found in document", 
-                        level=LogLevel.INFO, module="APPLICATION")
+                        level=LogLevel.DEBUG, module="APPLICATION")
             except Exception as e:
                 log(self.fusion_app, f"Could not scan for existing ReactFlow states: {e}", 
                     level=LogLevel.WARNING, module="APPLICATION")
@@ -430,7 +430,7 @@ class Application:
         node_specs = NodeRegistry.get_all_specs()
         
         log(self.fusion_app, f"Returning palette_ready with {len(node_specs)} nodes", 
-            level=LogLevel.INFO, module="APPLICATION")
+            level=LogLevel.DEBUG, module="APPLICATION")
         
         # Return both node specs and ReactFlow state for restoration
         response = {

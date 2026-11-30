@@ -29,17 +29,46 @@ class GraphHandler:
         self.ui = context['ui']
         self.core = context['core']
 
-        # The last visualizer request, so the dots can be redrawn after a Fusion
-        # command (see _on_command_terminated)
-        self._last_visualizer_request = None
+        # The two viewport handlers exist only while they have work: the command one
+        # while the visualizer's dots are on screen, the camera one while an ellipsoid
+        # outline is drawn. Setting the state below adds or removes them, so every path
+        # that clears the visualizer (palette closed, Generate, Clear, stop) also stops
+        # Fusion calling into Noodle after commands and on every orbit.
         self._command_terminated_handler = None
-        self._subscribe_command_terminated()
-
-        # Falloff outlines from the last draw. An ellipsoid's outline depends on the view, so
-        # these are traced again whenever the camera moves (see _on_camera_changed).
-        self._last_outlines = None
         self._camera_changed_handler = None
-        self._subscribe_camera_changed()
+        self.__visualizer_request = None
+        self.__outlines = None
+
+    # The last visualizer request, so the dots can be redrawn after a Fusion command
+    # (see _on_command_terminated)
+    @property
+    def _last_visualizer_request(self):
+        return getattr(self, '_GraphHandler__visualizer_request', None)
+
+    @_last_visualizer_request.setter
+    def _last_visualizer_request(self, request):
+        self.__visualizer_request = request
+        watching = getattr(self, '_command_terminated_handler', None) is not None
+        if request and not watching:
+            self._subscribe_command_terminated()
+        elif not request and watching:
+            self._unsubscribe_command_terminated()
+
+    # Falloff outlines from the last draw. An ellipsoid's outline depends on the view,
+    # so it is traced again whenever the camera moves (see _on_camera_changed).
+    @property
+    def _last_outlines(self):
+        return getattr(self, '_GraphHandler__outlines', None)
+
+    @_last_outlines.setter
+    def _last_outlines(self, outlines):
+        self.__outlines = outlines
+        needs_camera = bool(outlines) and any(o.get('ellipsoids') for o in outlines)
+        watching = getattr(self, '_camera_changed_handler', None) is not None
+        if needs_camera and not watching:
+            self._subscribe_camera_changed()
+        elif not needs_camera and watching:
+            self._unsubscribe_camera_changed()
 
     # Graphics drawn while a Fusion command is running (moving a point with the
     # Move command, for example) are rolled back when the command finishes, which
@@ -107,22 +136,26 @@ class GraphHandler:
             return
         self._update_visualizer(request)
 
-    def shutdown(self):
-        """Stop watching for finished commands. Called when the add-in stops."""
-        handler, self._command_terminated_handler = self._command_terminated_handler, None
-        self._last_visualizer_request = None
-        self._last_outlines = None
-        camera_handler, self._camera_changed_handler = self._camera_changed_handler, None
-        if camera_handler is not None:
-            try:
-                self.app.cameraChanged.remove(camera_handler)
-            except Exception as e:
-                log(self.app, f"Could not stop watching the camera: {e}", level=LogLevel.WARNING, module="GRAPH_HANDLER")
+    def _unsubscribe_command_terminated(self):
+        handler, self._command_terminated_handler = getattr(self, '_command_terminated_handler', None), None
         if handler is not None:
             try:
                 self.ui.commandTerminated.remove(handler)
             except Exception as e:
                 log(self.app, f"Could not stop watching commands: {e}", level=LogLevel.WARNING, module="GRAPH_HANDLER")
+
+    def _unsubscribe_camera_changed(self):
+        handler, self._camera_changed_handler = getattr(self, '_camera_changed_handler', None), None
+        if handler is not None:
+            try:
+                self.app.cameraChanged.remove(handler)
+            except Exception as e:
+                log(self.app, f"Could not stop watching the camera: {e}", level=LogLevel.WARNING, module="GRAPH_HANDLER")
+
+    def shutdown(self):
+        """Stop watching commands and the camera. Called when the add-in stops."""
+        self._last_visualizer_request = None   # Removes the command handler
+        self._last_outlines = None             # Removes the camera handler
     
     # The design and Base Feature always come from the application, which
     # refreshes them on every message. A copy kept here would go stale as soon
