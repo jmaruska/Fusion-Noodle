@@ -172,19 +172,15 @@ class Array2DGridNode(BaseNode):
     
     @staticmethod
     def _grid_axes(normal):
-        """Unit X, Y and Z axes of the grid plane, with Z along the normal."""
+        """Unit X, Y and Z axes of the grid plane, with Z along the normal.
+
+        The grid's X follows world X as closely as the plane allows (world Y when the
+        normal is along X), so a grid with the default normal (Z) doesn't turn its
+        instances: X runs along world X and Y along world Y.
+        """
         nx, ny, nz = float(normal.get('x', 0.0)), float(normal.get('y', 0.0)), float(normal.get('z', 1.0))
         length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
         z = (nx / length, ny / length, nz / length)
-
-        # Cross with the world axis least aligned with the normal, for stability
-        ax, ay, az = abs(z[0]), abs(z[1]), abs(z[2])
-        if ax <= ay and ax <= az:
-            up = (1.0, 0.0, 0.0)
-        elif ay <= ax and ay <= az:
-            up = (0.0, 1.0, 0.0)
-        else:
-            up = (0.0, 0.0, 1.0)
 
         def cross(a, b):
             return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
@@ -193,7 +189,10 @@ class Array2DGridNode(BaseNode):
             n = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) or 1.0
             return (v[0] / n, v[1] / n, v[2] / n)
 
-        x = unit(cross(z, up))
+        # World X projected onto the plane; world Y if the normal is (nearly) along X
+        ref = (1.0, 0.0, 0.0) if abs(z[0]) < 0.9 else (0.0, 1.0, 0.0)
+        d = ref[0] * z[0] + ref[1] * z[1] + ref[2] * z[2]
+        x = unit((ref[0] - d * z[0], ref[1] - d * z[1], ref[2] - d * z[2]))
         y = unit(cross(z, x))
         return x, y, z
 

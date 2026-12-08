@@ -210,6 +210,9 @@ class MaterializerNode(BaseNode):
                 # can do a fresh, exact lookup regardless of how the name was derived.
                 if node_body_names is not None:
                     node_body_names.setdefault(node_id, []).append(body_name)
+                names_after_edit = context.get('names_after_edit')
+                if names_after_edit is not None:
+                    names_after_edit.append((noodle_base_feature.bodies.count - 1, body_name))
 
                 # New bodies are visible, so only hidden instances need a call
                 if attrs_data and not attrs_data.get("v", True):

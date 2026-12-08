@@ -813,21 +813,79 @@ class PersistenceHandler:
         result['notes'] = list(dict.fromkeys(self._load_notes))  # Once each
         return self._refresh_selection_names(result)
 
-    # Picked curves whose labels are rebuilt from the curve itself when a graph loads
-    REFRESHED_CURVE_TYPES = ('sketch_curve', 'brep_edge')
+    # Keys rebuilt from the picked entity when a graph loads, per kind of pick. Keys that
+    # identify the pick (tokens, legacy fallbacks) aren't listed, so they are never rewritten.
+    REFRESHED_KEYS = {
+        'curve': ('display_name', 'sketch_name', 'component_name', 'body_name', 'occurrence_path',
+                  'curve_index', 'temp_id', 'object_type', 'length'),
+        'point': ('display_name', 'point_name'),
+        'surface': ('display_name', 'body_name', 'component_name', 'surface_type', 'area'),
+        'body': ('display_name', 'body_name', 'component_name', 'entity_token', 'volume', 'face_count',
+                 'body_token'),
+    }
+
+    @staticmethod
+    def _pick_kind(value: Any) -> Optional[str]:
+        """What a stored input value picked, or None if it isn't a pick."""
+        if not isinstance(value, dict):
+            return None
+        if value.get('curve_type') in ('sketch_curve', 'brep_edge'):
+            return 'curve'
+        if 'point_token' in value or 'point_type' in value:
+            return 'point'
+        if 'face_token' in value or 'surface_type' in value:
+            return 'surface'
+        if 'body_token' in value or ('body_name' in value and 'face_count' in value):
+            return 'body'
+        return None
+
+    @staticmethod
+    def _find_picked(design, kind: str, value: Dict[str, Any]):
+        """The entity a pick refers to now, or None."""
+        token = {'curve': value.get('entity_token'), 'point': value.get('point_token'),
+                 'surface': value.get('face_token'), 'body': value.get('body_token')}[kind]
+        if token:
+            found = design.findEntityByToken(token)
+            return found[0] if found else None
+        if kind == 'body':
+            # Older picks hold only names: find the body by them once, so it gets a token
+            for comp in design.allComponents:
+                if comp.name == value.get('component_name'):
+                    for body in comp.bRepBodies:
+                        if body.name == value.get('body_name'):
+                            return body
+        return None
 
     def _refresh_selection_names(self, response: Dict[str, Any]) -> Dict[str, Any]:
-        """Bring picked curves' names up to date in the graphs a response carries.
+        """Bring picks' names up to date in the graphs a response carries.
 
         A pick stores its label (the sketch's name, the body's) when it is made. Renaming the
-        sketch later left the node showing the old name. On load, each picked curve is found
-        by its token and its label is rebuilt from the curve as it is now. A curve that can't
-        be found keeps what was stored.
+        sketch or body later left the node showing the old name. On load, each pick is found
+        by its token and its label rebuilt from the entity as it is now. Older body picks that
+        hold only names are found by name and gain a token. A pick that can't be found keeps
+        what was stored.
         """
         selection = self.core.handlers.get('selection') if getattr(self.core, 'handlers', None) else None
         design = self._active_design()
         if selection is None or design is None:
             return response
+        extract = {'curve': selection._try_extract_curve, 'point': selection._extract_point_info,
+                   'surface': selection._extract_surface_info, 'body': selection._extract_body_info}
+        for state in response.get('reactFlowStates') or []:
+            for node in (state or {}).get('nodes', []):
+                inputs = (node.get('data') or {}).get('currentInputs') or {}
+                for value in inputs.values():
+                    kind = self._pick_kind(value)
+                    if kind is None:
+                        continue
+                    try:
+                        entity = self._find_picked(design, kind, value)
+                        info = extract[kind](entity) if entity is not None else None
+                    except Exception:
+                        info = None
+                    if info and info.get('entity_token') != 'unknown':   # 'unknown': extraction failed
+                        value.update({k: info[k] for k in self.REFRESHED_KEYS[kind] if k in info})
+        return response
         for state in response.get('reactFlowStates') or []:
             for node in (state or {}).get('nodes', []):
                 inputs = (node.get('data') or {}).get('currentInputs') or {}

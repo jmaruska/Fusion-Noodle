@@ -485,6 +485,9 @@ class SelectionHandler:
             
             body_info = {
                 'entity_token': entity_token,
+                # Fusion's persistent id for this body: found by it, so renaming the
+                # body keeps the pick. The name pair above stays for older graphs.
+                'body_token': getattr(body_entity, 'entityToken', None),
                 'display_name': body_name,
                 'body_name': body_name,
                 'volume': volume,
@@ -541,9 +544,7 @@ class SelectionHandler:
             if hasattr(face_entity, 'geometry') and hasattr(face_entity.geometry, 'objectType'):
                 surface_type = face_entity.geometry.objectType.split('::')[-1]
             
-            # Create display name (face-specific)
-            # Use entity_token to identify the specific face within the body
-            display_name = f"face{entity_token}"
+            display_name = f"Face on {body_name}"
             
             surface_info = {
                 'entity_token': entity_token,

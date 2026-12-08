@@ -137,11 +137,14 @@ class BodyInstanceNode(BaseNode, SelectionMixin):
                 log(app, f"Added body without BaseFeature as fallback: {final_body.name}", 
                     level=LogLevel.WARNING, module="INSTANCE_NODE")
             
-            # Enhanced tracking will handle naming via post-BaseFeature reconciliation
-            log(app, f"Body Instance created, will be named '{target_name}' after reconciliation", 
-                level=LogLevel.DEBUG, module="INSTANCE_NODE")
+            # Named once the Base Feature edit finishes: Fusion drops a copied body's name
+            # at finishEdit (see GraphHandler._apply_names_after_edit)
+            final_body.name = target_name
+            names_after_edit = context.get('names_after_edit')
+            if names_after_edit is not None:
+                names_after_edit.append((noodle_base_feature.bodies.count - 1, target_name))
             
-            # Return in spec-compliant format with target name (actual naming happens post-BaseFeature)
+
             return {
                 "geometry": {
                     "kind": "instance", 
@@ -176,7 +179,20 @@ class BodyInstanceNode(BaseNode, SelectionMixin):
             if not isinstance(body_data, dict):
                 return None
             
-            # Handle name-based identification (preferred approach)
+            # Preferred: Fusion's persistent id, which survives renaming the body
+            body_token = body_data.get('body_token')
+            if body_token:
+                try:
+                    import adsk.fusion  # type: ignore
+                    design = adsk.fusion.Design.cast(app.activeProduct)
+                    found = design.findEntityByToken(body_token) if design else []
+                    body = adsk.fusion.BRepBody.cast(found[0]) if found else None
+                    if body:
+                        return body
+                except Exception as e:
+                    log(app, f"Could not find the body by its id: {e}", level=LogLevel.DEBUG, module="INSTANCE_NODE")
+
+            # Older graphs: by component and body name
             if 'body_name' in body_data and 'component_name' in body_data:
                 body_name = body_data['body_name']
                 component_name = body_data['component_name']

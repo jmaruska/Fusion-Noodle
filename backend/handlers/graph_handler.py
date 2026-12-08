@@ -451,6 +451,9 @@ class GraphHandler:
             'noodle_base_feature': self.base_feature,
             'progress': progress,
             'node_body_names': core.node_body_names if (core and hasattr(core, 'node_body_names')) else {},
+            # (index in the Base Feature, name) pairs named again once the edit has finished:
+            # Fusion drops the name of a body copied from another body at finishEdit.
+            'names_after_edit': [],
         }
         
         log(self.app, f"Using recreated BaseFeature for execution",
@@ -536,11 +539,36 @@ class GraphHandler:
                     self.base_feature.finishEdit()
                     log(self.app, f"Finished the Base Feature edit in {time.perf_counter() - finish_started:.2f} s",
                         level=LogLevel.INFO, module="GRAPH_HANDLER")
+                self._apply_names_after_edit(self.base_feature, context['names_after_edit'])
 
             except Exception as e:
                 log(self.app, f"Warning: Could not finish BaseFeature editing: {e}", 
                     level=LogLevel.WARNING, module="GRAPH_HANDLER")
     
+    def _apply_names_after_edit(self, base_feature, pairs) -> None:
+        """Name bodies again after the Base Feature edit has finished.
+
+        Fusion drops the name of a body made from a copy of another body (an Instance
+        node's template, and every Materializer copy of it) when the edit finishes, so
+        those bodies came out as Body1, Body2... and the eye icons, which find a node's
+        bodies by name, found nothing. Named again outside the edit, the names stay.
+        Bodies are looked up again by their position in the Base Feature: the body objects
+        held during the edit no longer reach the bodies once it has finished.
+        """
+        renamed = failed = 0
+        bodies = base_feature.bodies if base_feature is not None else None
+        for index, name in pairs:
+            try:
+                body = bodies.item(index)
+                if body.name != name:
+                    body.name = name
+                    renamed += 1
+            except Exception:
+                failed += 1
+        if renamed or failed:
+            log(self.app, f"Named {renamed} bodies after the edit" + (f"; {failed} could not be named" if failed else ""),
+                level=LogLevel.INFO if not failed else LogLevel.WARNING, module="GRAPH_HANDLER")
+
     def _find_connected_nodes(self, graph_data: Dict[str, Any]) -> set:
         """Find all nodes that should execute.
 
