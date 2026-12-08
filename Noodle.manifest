@@ -1,11 +1,12 @@
 {
     "autodeskProduct": "Fusion360",
     "type": "addin",
+    "id": "f88770fe-1ccc-452f-9477-dbee8a49544e",
     "author": "Joshua Maruska",
     "description": {
         "": "Node-based Algorithmic Modeling Tool"
     },
-    "version": "0.1.2",
+    "version": "0.1.3",
     "runOnStartup": false,
     "supportedOS": "windows|mac",
 	"iconFilename":	"ui/icons/app-icon.svg"

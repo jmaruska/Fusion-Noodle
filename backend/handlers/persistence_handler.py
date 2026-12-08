@@ -804,13 +804,45 @@ class PersistenceHandler:
                 level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
         
         if data.get('generatedOnly'):
-            return {'success': True, 'reactFlowStates': reactflow_states, 'notes': self._load_notes}
+            return self._refresh_selection_names(
+                {'success': True, 'reactFlowStates': reactflow_states, 'notes': self._load_notes})
         result = self._with_working_copy({
             'success': True,
             'reactFlowStates': reactflow_states
         })
         result['notes'] = list(dict.fromkeys(self._load_notes))  # Once each
-        return result
+        return self._refresh_selection_names(result)
+
+    # Picked curves whose labels are rebuilt from the curve itself when a graph loads
+    REFRESHED_CURVE_TYPES = ('sketch_curve', 'brep_edge')
+
+    def _refresh_selection_names(self, response: Dict[str, Any]) -> Dict[str, Any]:
+        """Bring picked curves' names up to date in the graphs a response carries.
+
+        A pick stores its label (the sketch's name, the body's) when it is made. Renaming the
+        sketch later left the node showing the old name. On load, each picked curve is found
+        by its token and its label is rebuilt from the curve as it is now. A curve that can't
+        be found keeps what was stored.
+        """
+        selection = self.core.handlers.get('selection') if getattr(self.core, 'handlers', None) else None
+        design = self._active_design()
+        if selection is None or design is None:
+            return response
+        for state in response.get('reactFlowStates') or []:
+            for node in (state or {}).get('nodes', []):
+                inputs = (node.get('data') or {}).get('currentInputs') or {}
+                for value in inputs.values():
+                    if not (isinstance(value, dict) and value.get('curve_type') in self.REFRESHED_CURVE_TYPES):
+                        continue
+                    token = value.get('entity_token')
+                    try:
+                        found = design.findEntityByToken(token) if token else []
+                        info = selection._try_extract_curve(found[0]) if found else None
+                    except Exception:
+                        info = None
+                    if info:
+                        value.update({k: v for k, v in info.items() if k != 'entity_token'})
+        return response
         
     def _refresh_graph(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Manual refresh: clear everything and load from current document"""
@@ -835,13 +867,13 @@ class PersistenceHandler:
             log(self.app, f"Manual refresh complete - found {len(reactflow_states)} graph(s)", 
                 level=LogLevel.DEBUG, module="PERSISTENCE_HANDLER")
             
-            return self._with_working_copy({
+            return self._refresh_selection_names(self._with_working_copy({
                 'success': True,
                 'action': 'refresh',  # Tell frontend this is a refresh action
                 'clearCanvas': True,  # Explicit flag to clear frontend
                 'reactFlowStates': reactflow_states,
                 'message': f'Refreshed - found {len(reactflow_states)} graph(s) in document'
-            })
+            }))
             
         except Exception as e:
             log(self.app, f"Error during manual graph refresh: {e}", 

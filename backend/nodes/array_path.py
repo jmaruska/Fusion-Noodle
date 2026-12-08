@@ -383,8 +383,8 @@ class ArrayPathNode(BaseNode):
         # ── Primary: token-based lookup (works for both BRepEdge and SketchCurve) ──
         try:
             results = design.findEntityByToken(entity_token)
-            if results and results.count > 0:
-                entity = results.item(0)
+            if results:                     # a Python list, not a Fusion collection
+                entity = results[0]
                 resolved_ot = getattr(entity, 'objectType', 'unknown').split('::')[-1]
                 log(app, f"Array_Path findEntityByToken → {resolved_ot} (token={entity_token[:40]}...)",
                     level=LogLevel.DEBUG, module="ARRAY_PATH")
