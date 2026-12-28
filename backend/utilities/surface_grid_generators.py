@@ -627,6 +627,16 @@ def cull_grid_points_to_surface_bounds(
     return culled_points
 
 
+def closes_in_v(surface_evaluator: Any, v_range: float) -> bool:
+    """Whether the surface joins up with itself in V, as a full cylinder does. Fusion says how
+    often a surface repeats, which half a cylinder does too, so the face must span all of it."""
+    try:
+        period = abs(surface_evaluator.getParamAnomaly()[2][0])
+    except (AttributeError, IndexError, TypeError):
+        return False    # a surface made by nodes, which doesn't say
+    return period > 0 and abs(v_range - period) < 1e-3 * period
+
+
 def generate_helical_surface_grid(
     count_u: int,
     count_v: int,
@@ -699,8 +709,8 @@ def generate_helical_surface_grid(
     u_range = u_max - u_min
     v_range = v_max - v_min
     
-    # Detect revolved surfaces: V range ≈ 2π indicates full revolution
-    is_revolved = abs(v_range - 2 * math.pi) < 0.1
+    closed = closes_in_v(surface_evaluator, v_range)
+    turn = v_range  # Once around a closed surface, or once across an open one
     
     # Apply edge margin in world space for U axis (longitudinal/height)
     effective_u_min = u_min
@@ -774,7 +784,7 @@ def generate_helical_surface_grid(
     
     log(app, f"Helical Grid: rise_factor={rise_factor:.3f}, u_range={u_range:.3f}, v_range={v_range:.3f}",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-    log(app, f"Helical Grid: Detected {'revolved' if is_revolved else 'generic'} surface (v_range={'~2π' if is_revolved else f'{v_range:.3f}'})",
+    log(app, f"Helical Grid: Detected {'closed' if closed else 'open'} surface (v_range={v_range:.3f})",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
     
     # STAGE 1: Generate master strand template using helical mathematics
@@ -788,10 +798,10 @@ def generate_helical_surface_grid(
     log(app, f"DEBUG U_BIAS: u_bias=0.0 means world-uniform, u_bias=1.0 means UV-conformant",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
         
-    raw_master_strand = generate_helical_strand_revolved(
+    raw_master_strand = generate_helical_strand(
         center_u_abs, center_v_abs, effective_u_bounds, v_bounds,
         points_per_strand, rise_factor, rotation_degrees, u_bias,  # FIXED: Pass u_bias instead of uniformity
-        is_revolved, surface_evaluator, app
+        closed, turn, surface_evaluator, app
     )
     
     log(app, f"🔴 CRITICAL: MASTER STRAND RESULT - Generated {len(raw_master_strand) if raw_master_strand else 0} points",
@@ -815,164 +825,27 @@ def generate_helical_surface_grid(
     
     all_final_points = []
     for strand_idx in range(num_strands):
-        # Perfect angular distribution: V offsets evenly across 2π radians
-        v_offset_radians = strand_idx * (2 * math.pi / num_strands)
+        # Strands are spaced evenly around. On an open surface that leaves half a gap at each side.
+        v_offset = strand_idx * (turn / num_strands)
+        if not closed:
+            v_offset += turn * (0.5 / num_strands - 0.5)
         
-        log(app, f"Helical Grid: Strand {strand_idx+1}/{num_strands} V_offset={v_offset_radians:.3f} rad",
+        log(app, f"Helical Grid: Strand {strand_idx+1}/{num_strands} V_offset={v_offset:.3f}",
             level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
         
         # Clone master strand with V offset for angular distribution
         for u, v in raw_master_strand:
-            # Apply V offset for angular distribution (allows V > 2π for seam crossing)
-            offset_v = v + v_offset_radians
+            offset_v = v + v_offset
+            # V may run past the end of a closed surface, which joins up with itself. On an open one a
+            # strand that runs off one side carries on from the other.
+            if not closed:
+                offset_v = v_min + (offset_v - v_min) % turn
             all_final_points.append((u, offset_v))
     
     log(app, f"Helical Grid: Generated {len(all_final_points)} total points from {num_strands} strands",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
     
     return all_final_points
-
-
-def generate_helical_strand_simple(
-    center_u_abs: float, 
-    center_v_abs: float, 
-    u_bounds: Tuple[float, float], 
-    v_bounds: Tuple[float, float],
-    count_v: int,
-    rise_factor: float, 
-    rotation_degrees: float, 
-    uniformity: float, 
-    surface_evaluator: Any,
-    app: Any
-) -> List[Tuple[float, float]]:
-    """
-    Generate fixed number of points along one helical strand.
-    
-    This is the core helical mathematics for spiral generation.
-    """
-    u_min, u_max = u_bounds
-    v_min, v_max = v_bounds
-    
-    # STAGE 1: Generate UV helical path (may have uneven world spacing)
-    uv_path = []
-    
-    # Calculate helical parameters based on angle and full V coverage
-    u_range = u_max - u_min
-    v_range = v_max - v_min
-    
-    # Calculate turns per strand based directly on angle
-    # Simple rule: 45° = 1 turn, other angles scale proportionally
-    turns_per_strand = math.tan(math.radians(rotation_degrees))
-    
-    # Calculate v_advance_per_u to ensure full U coverage (swapped roles)
-    # We want the spiral to cover the full U range regardless of angle
-    if turns_per_strand > 0 and v_range > 0:
-        v_advance_per_u = u_range / (turns_per_strand * v_range)
-    else:
-        v_advance_per_u = 0.0  # Fallback for degenerate cases
-    
-    log(app, f"Helical Strand: rotation={rotation_degrees}°, turns_per_strand={turns_per_strand:.6f}",
-        level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-    log(app, f"Helical Strand: u_range={u_range:.6f}, v_range={v_range:.6f}, v_advance_per_u={v_advance_per_u:.6f}",
-        level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-    
-    # Generate dense UV path first (more points than needed)
-    dense_count = count_v * 3  # Generate 3x points for smooth path
-    for point_idx in range(dense_count):
-        # Ensure the last point reaches exactly turns_per_strand revolutions
-        if point_idx == dense_count - 1:
-            t = 1.0  # Force exact end
-        else:
-            t = point_idx / max(dense_count - 1, 1)
-        
-        # HELICAL PATH in UV space (SWAPPED U/V ROLES):
-        # 1. Revolution progression (starts from strand's center_v)
-        revolutions = t * turns_per_strand  # 0 to turns_per_strand
-        
-        # 2. V parameter: start from this strand's center_v and advance (wraps around)
-        v_param = center_v_abs + revolutions * (v_max - v_min)
-        
-        # 3. U parameter: UV-based incline (goes up/down the surface)
-        v_advance = revolutions * v_range  # Use revolution count for U calculation
-        u_rise = v_advance * v_advance_per_u  # Use pre-calculated v_advance_per_u
-        u_param = center_u_abs + u_rise
-        
-        # Allow V extrapolation for proper helical behavior (V wrapping is handled elsewhere)
-        uv_path.append((u_param, v_param))
-    
-    log(app, f"Helical Strand: Generated {len(uv_path)} UV path points", level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-    
-    # STAGE 2: Apply uniformity compensation for world-space uniform distribution
-    if uniformity > 0.0 and len(uv_path) > 1:
-        log(app, f"Helical Strand: Applying uniformity compensation (factor={uniformity:.3f})",
-            level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-        
-        # Import surface math for world-space calculations
-        from .surface_math_v2 import evaluate_surface_point
-        
-        # Build world-distance lookup along the entire spiral path
-        spiral_world_distances = [0.0]  # Start at 0
-        spiral_world_points = []
-        
-        for i, (u, v) in enumerate(uv_path):
-            try:
-                world_pt, _ = evaluate_surface_point(surface_evaluator, u, v)
-                spiral_world_points.append(world_pt)
-                
-                if i > 0:
-                    # Calculate distance from previous point
-                    prev_pt = spiral_world_points[i-1]
-                    distance = math.sqrt(
-                        (world_pt[0] - prev_pt[0])**2 +
-                        (world_pt[1] - prev_pt[1])**2 +
-                        (world_pt[2] - prev_pt[2])**2
-                    )
-                    spiral_world_distances.append(spiral_world_distances[-1] + distance)
-                    
-            except Exception as e:
-                log(app, f"Helical Strand: Surface evaluation failed at ({u:.3f}, {v:.3f}): {e}",
-                    level=LogLevel.WARNING, module="SURFACE_GRID_GEN")
-                # Use UV path as fallback
-                break
-        
-        # If we successfully built world distances, resample uniformly
-        if len(spiral_world_distances) == len(uv_path):
-            total_world_length = spiral_world_distances[-1]
-            uniform_path = []
-            
-            for target_idx in range(count_v):
-                target_distance = (target_idx / max(count_v - 1, 1)) * total_world_length
-                
-                # Find closest points in spiral_world_distances
-                for j in range(len(spiral_world_distances) - 1):
-                    if spiral_world_distances[j] <= target_distance <= spiral_world_distances[j + 1]:
-                        # Linear interpolation between j and j+1
-                        t_local = (target_distance - spiral_world_distances[j]) / max(spiral_world_distances[j + 1] - spiral_world_distances[j], 0.001)
-                        
-                        u_interp = uv_path[j][0] + t_local * (uv_path[j + 1][0] - uv_path[j][0])
-                        v_interp = uv_path[j][1] + t_local * (uv_path[j + 1][1] - uv_path[j][1])
-                        
-                        uniform_path.append((u_interp, v_interp))
-                        break
-            
-            # Blend between UV path and uniform path based on uniformity
-            final_path = []
-            for i in range(min(len(uv_path[:count_v]), len(uniform_path))):
-                uv_point = uv_path[i] if i < len(uv_path) else uv_path[-1]
-                uniform_point = uniform_path[i]
-                
-                # Blend: uniformity=0 → UV path, uniformity=1 → uniform path
-                blended_u = uv_point[0] * (1 - uniformity) + uniform_point[0] * uniformity
-                blended_v = uv_point[1] * (1 - uniformity) + uniform_point[1] * uniformity
-                
-                final_path.append((blended_u, blended_v))
-            
-            log(app, f"Helical Strand: Applied uniformity blending, final path has {len(final_path)} points",
-                level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-            return final_path
-    
-    # Fallback: Just take the first count_v points from UV path
-    return uv_path[:count_v]
 
 
 def generate_spiral_world_uniform_distribution(
@@ -1088,7 +961,7 @@ def find_u_for_world_distance(
     return uv_path[-1][0]
 
 
-def generate_helical_strand_revolved(
+def generate_helical_strand(
     center_u_abs: float, 
     center_v_abs: float, 
     effective_u_bounds: Tuple[float, float],  # Changed from u_bounds to match call
@@ -1097,14 +970,16 @@ def generate_helical_strand_revolved(
     rise_factor: float, 
     rotation_degrees: float, 
     u_bias: float,  # Changed from uniformity to match bias terminology
-    is_revolved: bool,
+    closed: bool,
+    turn: float,
     surface_evaluator: Any,
     app: Any
 ) -> List[Tuple[float, float]]:
     """
-    Generate helical strand with proper density normalization for revolved surfaces.
+    Generate one helical strand. `turn` is how far V goes for one time around a closed surface,
+    or once across an open one.
     
-    For revolved surfaces (V ≈ 2π), this ensures that:
+    This ensures that:
     1. Density is evenly distributed along the U parameter (height)
     2. V parameter is calculated based on tilt angle and U position
     3. Spiral makes proper helical progression around the surface
@@ -1120,85 +995,60 @@ def generate_helical_strand_revolved(
     # FIXED: Convert u_bias to uniformity for internal calculations
     uniformity = 1.0 - u_bias  # u_bias=1.0 -> uniformity=0.0 (UV-conformant), u_bias=0.0 -> uniformity=1.0 (world-uniform)
     
-    log(app, f"Helical Strand (Revolved): Generating {count_v} points with {rotation_degrees}° tilt",
+    log(app, f"Helical Strand: Generating {count_v} points with {rotation_degrees}° tilt",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
     log(app, f"Helical Strand: Using effective U bounds [{effective_u_min:.6f}, {effective_u_max:.6f}] (range={effective_u_range:.6f})",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-    log(app, f"Helical Strand: Parameters - u_bias={u_bias:.3f} -> uniformity={uniformity:.3f}, is_revolved={is_revolved}",
+    log(app, f"Helical Strand: Parameters - u_bias={u_bias:.3f} -> uniformity={uniformity:.3f}, closed={closed}",
         level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
     
     uv_path = []
     
-    if is_revolved:
-        # REVOLVED SURFACE LOGIC: V ≈ 2π, normalize density along U (height)
-        log(app, f"Helical Strand: Using revolved surface logic (V range = {v_range:.3f} ≈ 2π)",
-            level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-        
-        # Calculate spiral parameters for revolved surfaces
-        # For tilt angle, determine how many radians of V advance per unit of U
-        tilt_rad = math.radians(rotation_degrees)
-        
-        # Use effective U range with edge margin applied
-        effective_u_range = effective_u_max - effective_u_min
-        
-        log(app, f"DEBUG EDGE MARGIN: CRITICAL - Using effective_u_range={effective_u_range:.6f} (was {effective_u_max-effective_u_min:.6f})",
-            level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-        
-        # V advance per U unit based on tilt: steeper tilt = more V advance per U 
-        if abs(tilt_rad) < math.pi/2:
-            v_advance_per_u = math.tan(tilt_rad) * (2 * math.pi) / effective_u_range
-        else:
-            v_advance_per_u = 10.0  # Very steep spiral
-            
-        log(app, f"Helical Strand: effective_u_range={effective_u_range:.6f}, v_advance_per_u = {v_advance_per_u:.6f} rad/u_unit",
-            level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-        
-        # Generate points evenly distributed in U (height), with V calculated from tilt
-        for point_idx in range(count_v):
-            # Even distribution along U parameter (height normalization)
-            if count_v == 1:
-                t = 0.5  # Single point at center
-            else:
-                t = point_idx / (count_v - 1)  # 0 to 1
-            
-            # U parameter: evenly distributed within effective bounds (edge margin applied)
-            u_param = effective_u_min + t * effective_u_range
-            
-            # DEBUG: Log first few points to verify edge margin is applied
-            if point_idx < 3:
-                log(app, f"🔴 CRITICAL: STRAND POINT {point_idx}: t={t:.3f}, u_param={u_param:.6f} (range=[{effective_u_min:.6f}, {effective_u_max:.6f}])",
-                    level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-            
-            # V parameter: calculated from U position and tilt angle
-            # Start from center_v and advance based on U position relative to center
-            u_offset_from_center = u_param - center_u_abs
-            v_advance = u_offset_from_center * v_advance_per_u
-            v_param = center_v_abs + v_advance
-            
-            # Allow V to exceed bounds for proper helical wrapping
-            uv_path.append((u_param, v_param))
-            
-        log(app, f"Helical Strand: Generated {len(uv_path)} points with even U distribution (edge margin applied)",
-            level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-            
+    # A tilt of 45 degrees takes the strand once around over the length of the surface
+    tilt_rad = math.radians(rotation_degrees)
+    if abs(tilt_rad) < math.pi/2:
+        v_advance_per_u = math.tan(tilt_rad) * turn / effective_u_range
     else:
-        # GENERIC SURFACE LOGIC: Fall back to original algorithm
-        log(app, f"Helical Strand: Using generic surface logic (V range = {v_range:.3f})",
-            level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
-            
-        # Use original algorithm for non-revolved surfaces
-        return generate_helical_strand_simple(
-            center_u_abs, center_v_abs, u_bounds, v_bounds,
-            count_v, rise_factor, rotation_degrees, uniformity, surface_evaluator, app
-        )
-    
+        v_advance_per_u = 10.0  # Very steep spiral
+
+    # Generate points evenly distributed in U (height), with V calculated from tilt
+    for point_idx in range(count_v):
+        # Even distribution along U parameter (height normalization)
+        if count_v == 1:
+            t = 0.5  # Single point at center
+        else:
+            t = point_idx / (count_v - 1)  # 0 to 1
+        
+        # U parameter: evenly distributed within effective bounds (edge margin applied)
+        u_param = effective_u_min + t * effective_u_range
+        
+        # DEBUG: Log first few points to verify edge margin is applied
+        if point_idx < 3:
+            log(app, f"🔴 CRITICAL: STRAND POINT {point_idx}: t={t:.3f}, u_param={u_param:.6f} (range=[{effective_u_min:.6f}, {effective_u_max:.6f}])",
+                level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
+        
+        # V parameter: calculated from U position and tilt angle
+        # Start from center_v and advance based on U position relative to center
+        u_offset_from_center = u_param - center_u_abs
+        v_advance = u_offset_from_center * v_advance_per_u
+        v_param = center_v_abs + v_advance
+        
+        # Allow V to exceed bounds for proper helical wrapping
+        uv_path.append((u_param, v_param))
+        
+    log(app, f"Helical Strand: Generated {len(uv_path)} points with even U distribution (edge margin applied)",
+        level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
+
     # STAGE 2: Apply spiral-specific uniformity blending
     if uniformity > 0.0 and len(uv_path) > 1:
         log(app, f"DEBUG U_BIAS: Applying spiral-specific uniformity blending (u_bias={u_bias:.3f}, uniformity={uniformity:.3f})",
             level=LogLevel.DEBUG, module="SURFACE_GRID_GEN")
         
         # Generate world-uniform distribution while preserving spiral structure
-        world_uniform_path = generate_spiral_world_uniform_distribution(uv_path, surface_evaluator, app)
+        # On an open surface the path still runs past the sides here, where there may be nothing
+        # to measure, so spacing is measured up the middle.
+        measured = uv_path if closed else [(u, (v_min + v_max) / 2) for u, _ in uv_path]
+        world_uniform_path = generate_spiral_world_uniform_distribution(measured, surface_evaluator, app)
         
         if world_uniform_path and len(world_uniform_path) == len(uv_path):
             # Blend between UV-conformant (bias=1) and world-uniform (bias=0)

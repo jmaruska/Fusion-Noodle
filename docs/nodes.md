@@ -196,13 +196,13 @@ Create hexagonal/honeycomb array patterns on surfaces
 
 ### Surface Spiral
 
-Create spiral arrays on revolved surfaces
+Create spiral arrays on surfaces
 
 | Input | Type | Default | Range / options | Description |
 |---|---|---|---|---|
 | **Collection** | `collection` |  |  | The instances to place along the spirals. |
 | **Surface Spacer** | `spacer` |  |  |  |
-| **Surface** | `surface` |  |  | Pick the revolved face in Fusion to wrap the spirals around. |
+| **Surface** | `surface` |  |  | Pick the face in Fusion to wind the strands over. If it isn't closed, a strand that runs off one side carries on from the other. |
 | **Geometry Spacer** | `spacer` |  |  |  |
 | **Strands** | `integer` | 3 | 1 … ∞ | Number of spirals, spaced evenly around the surface. |
 | **Density** | `integer` | 30 | 1 … ∞ | Number of instances along each strand. |

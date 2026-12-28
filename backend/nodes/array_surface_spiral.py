@@ -44,7 +44,7 @@ class ArraySurfaceSpiralNode(BaseNode):
     NODE_TYPE = "Array_Surface_Spiral"
     NODE_CATEGORY = "array"
     NODE_NAME = "Surface Spiral"
-    NODE_DESCRIPTION = "Create spiral arrays on revolved surfaces"
+    NODE_DESCRIPTION = "Create spiral arrays on surfaces"
 
     @classmethod
     def get_spec(cls) -> NodeSpec:
@@ -58,7 +58,7 @@ class ArraySurfaceSpiralNode(BaseNode):
                 
                 # Input surface
                 PortSpec("surface_spacer", PortType.SPACER),
-                PortSpec("surface", PortType.SURFACE, required=True, show_input_handle=False, description="Pick the revolved face in Fusion to wrap the spirals around."),
+                PortSpec("surface", PortType.SURFACE, required=True, show_input_handle=False, description="Pick the face in Fusion to wind the strands over. If it isn't closed, a strand that runs off one side carries on from the other."),
                 
                 # Spiral-specific parameters with proper terminology
                 PortSpec("geometry_spacer", PortType.SPACER),
